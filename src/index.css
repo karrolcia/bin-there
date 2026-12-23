@@ -132,3 +132,9 @@ All colors MUST be HSL.
     animation: fade-up 0.4s ease-out;
   }
 }
+
+/* Keep the zoom buttons clear of the "bins nearby" label. */
+.mapboxgl-ctrl-top-right {
+  top: 5rem;
+  right: 0.75rem;
+}

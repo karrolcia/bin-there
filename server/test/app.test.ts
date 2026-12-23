@@ -18,7 +18,7 @@ function setup() {
   const now = () => t;
   const store = openStore(join(dir, 'test.db'));
   const app = createApp({ store, publicDir: pub, now });
-  return { app, store, advance: (ms: number) => (t += ms) };
+  return { app, store, pub, advance: (ms: number) => (t += ms) };
 }
 
 const bin = { osmId: 42, lat: 52.52, lng: 13.405, name: 'Alexanderplatz' };
@@ -117,4 +117,22 @@ test('serves the site: static files, directory index pages, SPA fallback, 404s',
 
   assert.equal((await app.request('/missing.png')).status, 404);
   assert.equal((await app.request('/api/nope')).status, 404);
+});
+
+test('sends the stored compressed copy of a bundle to browsers that accept it', async () => {
+  const { app, pub } = setup();
+  writeFileSync(join(pub, 'assets', 'app-abc123.js.br'), 'compressed');
+  const get = (encoding?: string) =>
+    app.request('/assets/app-abc123.js', { headers: encoding ? { 'accept-encoding': encoding } : {} });
+
+  const br = await get('gzip, br');
+  assert.equal(br.headers.get('content-encoding'), 'br');
+  assert.match(br.headers.get('content-type') ?? '', /javascript/);
+  assert.match(br.headers.get('cache-control') ?? '', /immutable/);
+  assert.match(br.headers.get('vary') ?? '', /accept-encoding/i);
+  assert.equal(await br.text(), 'compressed');
+
+  const plain = await get();
+  assert.equal(plain.headers.get('content-encoding'), null);
+  assert.equal(await plain.text(), 'console.log(1)');
 });

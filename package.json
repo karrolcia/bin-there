@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit",
+    "test": "tsx --test test/*.test.ts",
     "preview": "vite preview",
     "fetch-city-data": "tsx scripts/fetch-city-data.ts",
     "generate-pages": "tsx scripts/generate-city-pages.ts",

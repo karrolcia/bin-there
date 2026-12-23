@@ -128,6 +128,8 @@ export function createApp({ store, publicDir, now = Date.now }: AppOptions) {
       '*',
       serveStatic({
         root: publicDir,
+        // The image build stores .br/.gz copies of the bundles (scripts/precompress.mjs).
+        precompressed: true,
         onFound: (path, c) => {
           if (path.endsWith('.html')) c.header('Cache-Control', 'no-cache');
         },

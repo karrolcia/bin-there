@@ -4,19 +4,8 @@ import { useSEO } from '@/hooks/useSEO';
 import { Footer } from '@/components/Footer';
 import { ArrowLeft, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import citiesData from '../../data/cities.json';
+import { cities } from '@/lib/cities';
 import logo from '@/assets/logo.svg';
-
-interface City {
-  slug: string;
-  name: string;
-  country: string;
-  countryName: string;
-  lat: number;
-  lng: number;
-}
-
-const cities = citiesData as City[];
 
 const BinsDirectory = () => {
   const countries = useMemo(() => {

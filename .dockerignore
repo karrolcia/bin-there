@@ -8,6 +8,7 @@ server/node_modules
 server/dist
 **/*.db
 **/*.db-*
-scripts
+scripts/*
+!scripts/precompress.mjs
 deploy
 README.md

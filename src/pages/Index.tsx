@@ -1,21 +1,35 @@
-import { useState, lazy, Suspense } from 'react';
+import { useEffect, useState, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Footer } from '@/components/Footer';
 import { useSEO } from '@/hooks/useSEO';
+import type { LngLat } from '@/lib/geo';
 import logo from '@/assets/logo.svg';
 
-const Map = lazy(() => import('@/components/Map'));
+const loadMap = () => import('@/components/map/BinMap');
+const BinMap = lazy(loadMap);
+
+/** City pages link here with ?lat=&lng=. Ignores anything that isn't a real place. */
+function centerFromUrl(params: URLSearchParams): LngLat | undefined {
+  const lat = parseFloat(params.get('lat') ?? '');
+  const lng = parseFloat(params.get('lng') ?? '');
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lng, lat] : undefined;
+}
 
 const Index = () => {
   const [searchParams] = useSearchParams();
-  const latParam = searchParams.get('lat');
-  const lngParam = searchParams.get('lng');
-  const initialCenter = latParam && lngParam
-    ? { lat: parseFloat(latParam), lng: parseFloat(lngParam) }
-    : undefined;
+  const initialCenter = centerFromUrl(searchParams);
 
   const [showMap, setShowMap] = useState(!!initialCenter);
+
+  // The map is by far the biggest download. Fetch it while the visitor reads
+  // the home page, so "Bin It" opens right away. Not on data-saver.
+  useEffect(() => {
+    const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+    if (connection?.saveData) return;
+    const timer = setTimeout(() => void loadMap().catch(() => {}), 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   useSEO({
     title: "bin there - Find the Nearest Trash Can",
@@ -25,11 +39,9 @@ const Index = () => {
 
   if (showMap) {
     return (
-      <>
-        <Suspense fallback={<div className="min-h-screen flex items-center justify-center"><div className="animate-pulse text-muted-foreground">Loading map...</div></div>}>
-          <Map initialCenter={initialCenter} />
-        </Suspense>
-      </>
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center"><div className="animate-pulse text-muted-foreground">Loading map...</div></div>}>
+        <BinMap initialCenter={initialCenter} />
+      </Suspense>
     );
   }
 

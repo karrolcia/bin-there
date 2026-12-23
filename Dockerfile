@@ -12,11 +12,14 @@ COPY index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.jso
 COPY public ./public
 COPY data ./data
 COPY src ./src
+COPY test ./test
+COPY scripts/precompress.mjs ./scripts/
 # Public Mapbox token (pk.). Comes from /opt/bin-there/.env via docker-compose.
 ARG VITE_MAPBOX_TOKEN
 RUN test -n "$VITE_MAPBOX_TOKEN" || { echo "VITE_MAPBOX_TOKEN is not set" >&2; exit 1; }
 ENV VITE_MAPBOX_TOKEN=$VITE_MAPBOX_TOKEN
-RUN npm run build
+# As with the API, a failing test stops the deploy.
+RUN npm test && npm run build && node scripts/precompress.mjs dist/assets
 
 # ---- 2. Build and test the API (Hono + SQLite) ------------------------------
 FROM node:22-slim AS api
