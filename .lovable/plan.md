@@ -1,100 +1,49 @@
+# Deploy three edge functions from GitHub main
 
-## Make Sign-Up Optional: Allow Unauthenticated Map Access
+## Verification result
 
-### Problem
-After securing the Mapbox token endpoint to require authentication, users are forced to sign up/sign in before they can use the map. You want sign-up to be **optional** - users should be able to use the map immediately without creating an account.
+- GitHub `karrolcia/bin-there` currently has `main` at `6593ad9017f474cc3cb98069cd90e026ab14ddec` (`6593ad90`).
+- This project's `main` and current HEAD are at `34189481543dfa41d75e726666fd06fc1c2dd7d4` (`3418948`, "Add PostHog analytics (EU cloud)").
+- Commit `6593ad90` is not present in this project's repository, so this copy cannot be used for the requested deployment. The requested revision's use of `SUPABASE_SERVICE_ROLE_KEY` has therefore not been verified here.
+- Nothing has been deployed or rewritten, and no migration or database change has been made.
 
-### Challenge
-We need to balance two goals:
-1. **User experience**: Let anyone use the map without signing up
-2. **Security**: Protect the Mapbox token from abuse (API quota exhaustion)
+## Sync required before deployment
 
-### Solution: IP-Based Rate Limiting for Public Access
-Allow public access to the Mapbox token endpoint, but protect it with IP-based rate limiting. This prevents abuse while allowing guest users to use the map.
+1. In **Project settings → Git**, confirm that the project is connected to `karrolcia/bin-there` and that `main` is the synced branch.
+2. Because this project has not received the existing GitHub commit, trigger a new notification by pushing another commit to `main` from an up-to-date local clone. An empty commit preserves the exact code:
 
----
+   ```bash
+   git switch main
+   git pull origin main
+   git commit --allow-empty -m "Trigger Lovable sync"
+   git push origin main
+   ```
 
-## Implementation Steps
+   Reconnecting or selecting Re-check alone does not pull commits that Lovable missed.
+3. Wait for the new commit to appear in this project. Approval of this plan does not authorize deploying the current older copy.
 
-### Step 1: Update Edge Function to Allow Unauthenticated Access
-Modify `get-mapbox-token` to work for both authenticated and unauthenticated users:
-- If authenticated → rate limit by user ID
-- If not authenticated → rate limit by IP address
-- Apply stricter limits for unauthenticated requests
+## Exact deployment steps after sync and approval
 
-### Step 2: Update Index.tsx Button Logic
-Remove the authentication check from the "Bin It" button so it always shows the map:
-```typescript
-onClick={() => setShowMap(true)}
-```
+1. Verify that `6593ad90` is an ancestor of this project's current HEAD. If it is still absent, stop and deploy nothing.
+2. Read the synced `track-bin-event` and `track-activity` source and confirm that both use `SUPABASE_SERVICE_ROLE_KEY`. If either does not, stop and deploy nothing; do not rewrite either function.
+3. Deploy exactly these three functions and no others:
+   - `track-bin-event`
+   - `track-activity`
+   - `get-user-stats`
+4. Report the deployment result. Do not invoke the tracking functions, because that could write event data.
 
-### Step 3: Keep Sign-In Option Available
-The sign-in button in the header remains for users who want to track their stats and streaks.
+## Technical details
 
----
+Use the deployment tool with this exact allowlist:
 
-## Files to Modify
-
-| File | Changes |
-|------|---------|
-| `supabase/functions/get-mapbox-token/index.ts` | Allow unauthenticated access with IP-based rate limiting |
-| `src/pages/Index.tsx` | Remove auth check from "Bin It" button |
-
----
-
-## Technical Details
-
-### Edge Function Changes
-```typescript
-// Get user if authenticated (optional)
-let userId: string | null = null;
-const authHeader = req.headers.get('Authorization');
-
-if (authHeader) {
-  const supabase = createClient(supabaseUrl, supabaseKey, {
-    global: { headers: { Authorization: authHeader } },
-  });
-  const { data: { user } } = await supabase.auth.getUser();
-  userId = user?.id ?? null;
+```json
+{
+  "function_names": [
+    "track-bin-event",
+    "track-activity",
+    "get-user-stats"
+  ]
 }
-
-// Rate limit by user ID if authenticated, otherwise by IP
-const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() 
-  || req.headers.get('cf-connecting-ip') 
-  || 'unknown';
-
-const rateLimitKey = userId || `ip:${clientIP}`;
-const maxRequests = userId ? 30 : 15; // Authenticated users get more requests
 ```
 
-### Index.tsx Changes
-```typescript
-// Before (current - forces auth)
-onClick={() => {
-  if (user) {
-    setShowMap(true);
-  } else {
-    setShowAuthModal(true);
-  }
-}}
-
-// After (allows guest access)
-onClick={() => setShowMap(true)}
-```
-
----
-
-## User Experience After Fix
-
-| Scenario | Experience |
-|----------|------------|
-| **Guest user** | Clicks "Bin It" → Map loads immediately → Can find bins and navigate |
-| **Guest user (wants to track)** | Clicks "Sign in" → Creates account → Stats are tracked |
-| **Returning user** | Clicks "Bin It" → Map loads → If signed in, stats are tracked |
-
----
-
-## Security Measures Retained
-- Rate limiting still protects against API abuse (stricter for unauthenticated users)
-- Mapbox token is still server-side only (never exposed to frontend)
-- Input validation and error handling remain in place
+No migrations, SQL queries, database changes, function rewrites, or deployments of other functions are included.
