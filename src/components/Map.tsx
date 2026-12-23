@@ -949,7 +949,9 @@ const Map = ({ initialCenter }: MapProps = {}) => {
 
   return (
     <div className="relative w-full h-screen">
-      <div ref={mapContainer} className="absolute inset-0" />
+      {/* h-full w-full, not just inset-0: mapbox-gl.css sets position: relative on
+          this element and loads after our CSS, so inset-0 alone gives it no height. */}
+      <div ref={mapContainer} className="absolute inset-0 h-full w-full" />
       
       {isMapLoading && (
         <div className="absolute inset-0 flex items-center justify-center bg-background/80 backdrop-blur-sm z-50">
