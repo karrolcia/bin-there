@@ -51,3 +51,11 @@ test('a cancelled search stops instead of retrying', async () => {
   await assert.rejects(search);
   assert.equal(fetch.mock.callCount(), 1);
 });
+
+test('treats an Overpass timeout as a failure, not as "no bins"', async () => {
+  const timedOut = () =>
+    new Response(JSON.stringify({ elements: [], remark: 'runtime error: Query timed out in "query"' }), { status: 200 });
+  const fetch = answers(timedOut);
+  await assert.rejects(fetchBins(area, signal(), 1), /timed out/);
+  assert.equal(fetch.mock.callCount(), 3);
+});

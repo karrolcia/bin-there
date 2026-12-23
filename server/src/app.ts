@@ -20,7 +20,6 @@ const binnedSchema = z
     osmId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     lat: z.number().min(-90).max(90),
     lng: z.number().min(-180).max(180),
-    name: z.string().trim().min(1).max(120),
   })
   .strict();
 
@@ -56,6 +55,12 @@ export function createApp({ store, publicDir, now = Date.now }: AppOptions) {
   const readLimiter = new FixedWindowLimiter(60, 60_000, 50_000, now);
   // One count per person per bin per 6 hours, so nobody can pump a bin.
   const recentBinned = new RecentSet(6 * 60 * 60_000, 100_000, now);
+
+  // The privacy page promises addresses are forgotten on time, not just when
+  // the maps fill up. unref: this timer must not keep the process alive.
+  setInterval(() => {
+    for (const limit of [writeLimiter, readLimiter, recentBinned]) limit.sweep();
+  }, 60_000).unref();
 
   const tooMany = (c: Context, retryAfter: number) => {
     c.header('Retry-After', String(retryAfter));

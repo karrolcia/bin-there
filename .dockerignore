@@ -9,6 +9,6 @@ server/dist
 **/*.db
 **/*.db-*
 scripts/*
-!scripts/precompress.mjs
+!scripts/*.mjs
 deploy
 README.md

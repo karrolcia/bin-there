@@ -24,9 +24,8 @@ bin there is a free web app that helps you find the nearest public trash can usi
 Browse bins by city at https://binthere.online/bins/
 
 ## Technical details
-- Stack: React, Vite, Supabase, Mapbox GL
+- Stack: React, Vite, Mapbox GL
 - Data: OpenStreetMap Overpass API (amenity=waste_basket)
-- Authentication: Optional, via Supabase Auth
 
 ## Links
 - App: https://binthere.online

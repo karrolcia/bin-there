@@ -9,6 +9,7 @@ KEEP=14
 STAMP=$(date -u +%Y-%m-%d-%H%M%S)
 
 mkdir -p "$DEST"
+trap 'rm -f "$DEST/binthere-$STAMP.db.partial"' EXIT
 docker exec -w /app binthere node -e '
   const Database = require("better-sqlite3");
   const db = new Database(process.env.BINTHERE_DB_PATH, { readonly: true });

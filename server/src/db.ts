@@ -3,14 +3,14 @@ import Database from 'better-sqlite3';
 /**
  * The only thing this database stores: how many times each public bin
  * (an OpenStreetMap node) has been used. No user ids, no IPs, no user
- * locations, no timestamps per person. Bin coordinates and names are public
- * OpenStreetMap data.
+ * locations, no timestamps per person. Bin coordinates are public
+ * OpenStreetMap data. There is deliberately no free text: visitors could use
+ * it to show anything they like to others.
  */
 export interface BinCount {
   osmId: number;
   lat: number;
   lng: number;
-  name: string;
   count: number;
 }
 
@@ -31,7 +31,6 @@ export function openStore(path: string): BinStore {
       osm_id     INTEGER PRIMARY KEY CHECK (osm_id > 0),
       lat        REAL    NOT NULL CHECK (lat BETWEEN -90 AND 90),
       lng        REAL    NOT NULL CHECK (lng BETWEEN -180 AND 180),
-      name       TEXT    NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
       count      INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0),
       updated_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
@@ -39,18 +38,16 @@ export function openStore(path: string): BinStore {
   `);
 
   const upsert = db.prepare(`
-    INSERT INTO bin_counts (osm_id, lat, lng, name, count)
-    VALUES (@osmId, @lat, @lng, @name, 1)
+    INSERT INTO bin_counts (osm_id, lat, lng, count)
+    VALUES (@osmId, @lat, @lng, 1)
+    -- The first position stays: a later visitor can't move someone else's bin.
     ON CONFLICT (osm_id) DO UPDATE SET
       count = count + 1,
-      lat = excluded.lat,
-      lng = excluded.lng,
-      name = excluded.name,
       updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
   `);
 
   const near = db.prepare(`
-    SELECT osm_id AS osmId, lat, lng, name, count
+    SELECT osm_id AS osmId, lat, lng, count
     FROM bin_counts
     WHERE lat BETWEEN @minLat AND @maxLat
       AND lng BETWEEN @minLng AND @maxLng

@@ -1,5 +1,6 @@
 // Bin locations come straight from OpenStreetMap's Overpass service.
 import type { Area, LngLat } from './geo';
+import { fetchText } from './http';
 
 export interface Bin {
   /** OpenStreetMap node id. */
@@ -36,23 +37,6 @@ const wait = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', onAbort, { once: true });
   });
 
-/** One request that gives up after a while, or as soon as `signal` aborts. */
-async function attempt(query: string, signal: AbortSignal): Promise<{ status: number; body: string }> {
-  const controller = new AbortController();
-  const cancel = () => controller.abort(signal.reason);
-  if (signal.aborted) cancel();
-  signal.addEventListener('abort', cancel, { once: true });
-  const timer = setTimeout(() => controller.abort(new Error('Overpass timed out')), ATTEMPT_TIMEOUT_MS);
-  try {
-    const response = await fetch(OVERPASS_URL, { method: 'POST', body: query, signal: controller.signal });
-    // Read the body inside the timeout too: a stalled download is just as stuck.
-    return { status: response.status, body: await response.text() };
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener('abort', cancel);
-  }
-}
-
 export async function fetchBins({ center, radius }: Area, signal: AbortSignal, retryDelayMs = 1000): Promise<Bin[]> {
   const [lng, lat] = center;
   const query = `[out:json][timeout:10];node["amenity"="waste_basket"](around:${Math.round(radius)},${lat},${lng});out body;`;
@@ -61,9 +45,11 @@ export async function fetchBins({ center, radius }: Area, signal: AbortSignal, r
     let failure: Error;
     let retry = true;
     try {
-      const { status, body } = await attempt(query, signal);
+      const { status, body } = await fetchText(OVERPASS_URL, { method: 'POST', body: query }, signal, ATTEMPT_TIMEOUT_MS);
       if (status === 200) {
-        const data: { elements: OverpassNode[] } = JSON.parse(body);
+        const data: { elements: OverpassNode[]; remark?: string } = JSON.parse(body);
+        // Overpass reports its own timeouts as a success with an error remark.
+        if (/error/i.test(data.remark ?? '')) throw new Error(`Overpass: ${data.remark}`);
         return data.elements.map((node) => ({
           id: node.id,
           coordinates: [node.lon, node.lat],

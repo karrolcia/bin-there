@@ -9,7 +9,7 @@ export interface Area {
 
 const EARTH_RADIUS_M = 6371e3;
 const MIN_SEARCH_RADIUS_M = 1000;
-const MAX_SEARCH_RADIUS_M = 5000;
+export const MAX_SEARCH_RADIUS_M = 5000;
 
 const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
 

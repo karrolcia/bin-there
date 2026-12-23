@@ -13,8 +13,10 @@ export default defineConfig({
     // Mapbox alone is about 1.6 MB before compression; nothing to act on.
     chunkSizeWarningLimit: 1800,
     rollupOptions: {
-      // Its own file, so returning visitors keep it cached when our code changes.
-      output: { manualChunks: { mapbox: ["mapbox-gl"] } },
+      // Separate files, so returning visitors keep them cached when our code
+      // changes. React needs its own: otherwise code it shares with Mapbox ends
+      // up in the Mapbox file and every page loads that (scripts/check-build.mjs).
+      output: { manualChunks: { react: ["react", "react-dom"], mapbox: ["mapbox-gl"] } },
     },
   },
   resolve: {

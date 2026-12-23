@@ -9,10 +9,17 @@ import { ReportBinDialog } from '@/components/ReportBinDialog';
 import { Button } from '@/components/ui/button';
 import { reportBinned } from '@/lib/binApi';
 import { fetchWalkingRoute } from '@/lib/directions';
-import { distanceMeters, formatDistance, nearest, type Area, type LngLat } from '@/lib/geo';
+import {
+  distanceMeters,
+  formatDistance,
+  MAX_SEARCH_RADIUS_M,
+  nearest,
+  type Area,
+  type LngLat,
+} from '@/lib/geo';
 import { recordBin, type LocalStats } from '@/lib/localStats';
 import type { Bin } from '@/lib/overpass';
-import { trackAppOpened, trackBinMarked, trackRouteCalculated } from '@/utils/activityTracker';
+import { trackBinMarked, trackRouteCalculated } from '@/utils/activityTracker';
 import { celebrateBinning } from '@/utils/confetti';
 import { addLayers, clearRoute, createUserMarker, drawBins, drawRoute } from './layers';
 import { useBinSearch } from './useBinSearch';
@@ -23,7 +30,6 @@ import { useUserLocation } from './useUserLocation';
 // in the Mapbox dashboard, not by being secret.
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string | undefined;
 
-const LONDON: LngLat = [-0.1276, 51.5074];
 const STREET_ZOOM = 16;
 const ARRIVED_WITHIN_M = 30;
 /** Re-centre on the visitor once they are this far from the middle of the map. */
@@ -39,6 +45,9 @@ interface Start {
   search: boolean;
 }
 
+/** Where the map opens when we don't know where the visitor is: London. */
+const DEFAULT_START: Start = { center: [-0.1276, 51.5074], zoom: 12, search: false };
+
 interface ActiveRoute {
   bin: Bin;
   distance: number;
@@ -51,6 +60,10 @@ function visibleArea(map: mapboxgl.Map): Area {
   return { center, radius: corner ? distanceMeters(center, corner) : NEARBY_M };
 }
 
+/** Mapbox also sets originalEvent when the window is resized or the phone turned. */
+const movedByVisitor = ({ originalEvent }: { originalEvent?: Event }) =>
+  originalEvent !== undefined && !['resize', 'orientationchange'].includes(originalEvent.type);
+
 interface BinMapProps {
   /** Open the map here (city pages link this way) instead of at the visitor. */
   initialCenter?: LngLat;
@@ -59,13 +72,16 @@ interface BinMapProps {
 const BinMap = ({ initialCenter }: BinMapProps) => {
   const container = useRef<HTMLDivElement>(null);
   const userMarker = useRef<mapboxgl.Marker | null>(null);
-  const routeRequest = useRef<AbortController | null>(null);
+  /** The search or route the visitor asked for last. Starting or ending one cancels it. */
+  const task = useRef<AbortController | null>(null);
+  /** Bins passed over with "Find Another" on this walk. */
+  const skipped = useRef(new Set<number>());
   const arrivedAt = useRef<number | null>(null);
   /** Keep the map on the visitor until they move it or pick a bin. */
   const follow = useRef(!initialCenter);
 
-  const { location, status, locate } = useUserLocation();
-  const { bins, isSearching, search } = useBinSearch();
+  const { location, status, isSettled, locate } = useUserLocation();
+  const { bins, searchStatus, search } = useBinSearch();
 
   const [start, setStart] = useState<Start | null>(
     initialCenter ? { center: initialCenter, zoom: 14, search: true } : null,
@@ -74,29 +90,34 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
   const [map, setMap] = useState<mapboxgl.Map | null>(null);
   const [mapFailed, setMapFailed] = useState(!MAPBOX_TOKEN);
   const [route, setRoute] = useState<ActiveRoute | null>(null);
-  const [isRouting, setIsRouting] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [celebration, setCelebration] = useState<LocalStats | null>(null);
 
+  const isSearching = searchStatus === 'searching';
   const metersToBin = route && location ? distanceMeters(location, route.bin.coordinates) : null;
   const hasArrived = metersToBin !== null && metersToBin <= ARRIVED_WITHIN_M;
 
-  const routeTo = async (bin: Bin) => {
-    if (!map || !MAPBOX_TOKEN || isRouting) return;
-    if (!location) {
-      toast.info('Turn on location to get walking directions');
-      return;
-    }
+  const run = async (job: (signal: AbortSignal) => Promise<void>) => {
+    task.current?.abort();
     const controller = new AbortController();
-    routeRequest.current = controller;
-    setIsRouting(true);
+    task.current = controller;
+    setIsBusy(true);
     try {
-      const { geometry, distance, duration } = await fetchWalkingRoute(
-        location,
-        bin.coordinates,
-        MAPBOX_TOKEN,
-        controller.signal,
-      );
+      await job(controller.signal);
+    } finally {
+      if (task.current === controller) {
+        task.current = null;
+        setIsBusy(false);
+      }
+    }
+  };
+
+  const routeTo = async (from: LngLat, bin: Bin, signal: AbortSignal) => {
+    if (!map || !MAPBOX_TOKEN) return;
+    try {
+      const { geometry, distance, duration } = await fetchWalkingRoute(from, bin.coordinates, MAPBOX_TOKEN, signal);
+      if (signal.aborted) return;
       follow.current = false;
       arrivedAt.current = null;
       drawRoute(map, geometry);
@@ -104,25 +125,53 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
       trackRouteCalculated(distance, duration);
       toast.success(`Route to ${bin.name} ready!`);
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
       console.warn('Walking route failed:', error);
       toast.error("Couldn't find a walking route. Please try again.");
-    } finally {
-      if (!controller.signal.aborted) setIsRouting(false);
     }
   };
 
-  const findNearestBin = async () => {
+  const selectBin = (bin: Bin) => {
+    if (!location) {
+      toast.info('Turn on location to get walking directions');
+      return;
+    }
+    skipped.current.clear();
+    void run((signal) => routeTo(location, bin, signal));
+  };
+
+  /** The nearest bin not passed over yet, or null if there is none within reach. */
+  const nearestTo = async (from: LngLat): Promise<Bin | null | 'failed'> => {
+    const pick = (candidates: Bin[]) => nearest(from, candidates.filter(({ id }) => !skipped.current.has(id)));
+
+    const nearby = await search({ center: from, radius: NEARBY_M });
+    if (!nearby) return 'failed';
+    const bin = pick(nearby);
+    const reach = bin ? distanceMeters(from, bin.coordinates) : MAX_SEARCH_RADIUS_M;
+    if (reach <= NEARBY_M) return bin;
+
+    // An even closer one could lie just outside the area searched so far.
+    const wider = await search({ center: from, radius: Math.min(reach, MAX_SEARCH_RADIUS_M) });
+    return wider ? pick(wider) : 'failed';
+  };
+
+  const findNearestBin = () => {
     if (!location) return;
-    const nearby = await search({ center: location, radius: NEARBY_M });
-    if (!nearby) return;
-    // While walking to a bin, "Find Another" means a different one.
-    const bin = nearest(location, nearby.filter(({ id }) => id !== route?.bin.id));
-    if (bin) await routeTo(bin);
-    else toast.info('No bins here just yet. Keep walking!');
+    if (route) skipped.current.add(route.bin.id);
+    void run(async (signal) => {
+      const bin = await nearestTo(location);
+      if (signal.aborted || bin === 'failed') return; // the search itself reports failures
+      if (bin) return routeTo(location, bin, signal);
+      toast.info(route ? 'No other bins within walking distance.' : 'No bins here just yet. Keep walking!');
+      skipped.current.clear();
+    });
   };
 
   const endRoute = () => {
+    task.current?.abort();
+    task.current = null;
+    setIsBusy(false);
+    skipped.current.clear();
     if (map) clearRoute(map);
     setRoute(null);
   };
@@ -136,7 +185,7 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
     if (!route) return;
     const { bin } = route;
     celebrateBinning();
-    trackBinMarked(bin.coordinates, bin.name);
+    trackBinMarked();
     // Totals and streaks live only in this browser.
     setCelebration(recordBin());
     // Community count: only the bin's public OpenStreetMap data is sent,
@@ -145,7 +194,6 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
       osmId: bin.id,
       lat: bin.coordinates[1],
       lng: bin.coordinates[0],
-      name: bin.name.slice(0, 120),
     });
     endRoute();
   };
@@ -170,24 +218,21 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
     handlers.current = {
       selectBin: (id) => {
         const bin = bins.find((candidate) => candidate.id === id);
-        if (bin) void routeTo(bin);
+        if (bin) selectBin(bin);
       },
       viewMoved: (view) => {
-        if (!route && !isRouting) void search(view);
+        if (!route && !isBusy) void search(view);
       },
     };
   });
 
-  useEffect(() => {
-    trackAppOpened();
-    return () => routeRequest.current?.abort();
-  }, []);
+  useEffect(() => () => task.current?.abort(), []);
 
   // Decide where the map opens, once.
   useEffect(() => {
     if (start) return;
     if (location) setStart({ center: location, zoom: STREET_ZOOM, search: true });
-    else if (status === 'unavailable') setStart({ center: LONDON, zoom: 12, search: false });
+    else if (status === 'unavailable') setStart(DEFAULT_START);
   }, [start, location, status]);
 
   useEffect(() => {
@@ -228,12 +273,11 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
       console.warn('Map error:', error?.message);
       if (!ready) setMapFailed(true);
     });
-    // originalEvent is only there when the visitor moved the map themself.
     created.on('movestart', (event) => {
-      if (event.originalEvent) follow.current = false;
+      if (movedByVisitor(event)) follow.current = false;
     });
     created.on('moveend', (event) => {
-      if (!event.originalEvent) return;
+      if (!movedByVisitor(event)) return;
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => handlers.current.viewMoved(visibleArea(created)), SEARCH_DELAY_MS);
     });
@@ -289,6 +333,11 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
                 <p className="text-muted-foreground">
                   {start ? 'Loading map...' : 'Finding you... Allow location to see bins near you.'}
                 </p>
+                {!start && (
+                  <Button variant="ghost" onClick={() => setStart(DEFAULT_START)}>
+                    Browse the map instead
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -308,11 +357,11 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
         </div>
       )}
 
-      {isRouting && (
+      {isBusy && (
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-card/90 backdrop-blur-xl px-6 py-4 rounded-2xl shadow-lg border border-border/50 z-50">
           <div className="text-center space-y-2" role="status">
             <div className="animate-spin rounded-full h-8 w-8 border-4 border-primary border-t-transparent mx-auto" />
-            <p className="text-sm text-muted-foreground">Calculating route...</p>
+            <p className="text-sm text-muted-foreground">Finding your route...</p>
           </div>
         </div>
       )}
@@ -321,12 +370,16 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
         <img src={logo} alt="bin there" className="h-10 w-auto" />
       </div>
 
-      <div className="absolute top-6 right-6 z-10 bg-card/90 backdrop-blur-xl px-4 py-3 rounded-full shadow-lg border border-border/50">
-        <p className="text-sm font-medium text-foreground flex items-center gap-2" aria-live="polite">
-          <Trash2 className="w-4 h-4 text-primary" />
-          {isSearching ? 'Finding bins...' : `${bins.length || 'No'} ${bins.length === 1 ? 'bin' : 'bins'} nearby`}
-        </p>
-      </div>
+      {searchStatus !== 'idle' && (
+        <div className="absolute top-6 right-6 z-10 bg-card/90 backdrop-blur-xl px-4 py-3 rounded-full shadow-lg border border-border/50">
+          <p className="text-sm font-medium text-foreground flex items-center gap-2" aria-live="polite">
+            <Trash2 className="w-4 h-4 text-primary" />
+            {isSearching && 'Finding bins...'}
+            {searchStatus === 'failed' && "Bins didn't load"}
+            {searchStatus === 'done' && `${bins.length || 'No'} ${bins.length === 1 ? 'bin' : 'bins'} nearby`}
+          </p>
+        </div>
+      )}
 
       {route && (
         <div className="absolute top-24 left-6 z-10 max-w-[calc(100%-6rem)] bg-card/90 backdrop-blur-xl px-5 py-4 rounded-2xl shadow-lg border border-border/50 bounce-enter">
@@ -350,13 +403,13 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
         </div>
       )}
 
-      <div className="absolute bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-10 flex flex-col sm:flex-row gap-3 w-full sm:w-auto px-6 sm:px-0 items-center pointer-events-none [&>*]:pointer-events-auto">
+      <div className="absolute bottom-12 sm:bottom-6 left-1/2 -translate-x-1/2 z-10 flex gap-2 sm:gap-3 w-max max-w-full items-center">
         {route ? (
           <>
             <Button
               onClick={findNearestBin}
-              disabled={isRouting || isSearching}
-              className="bg-white/90 hover:bg-white text-gray-900 hover:text-gray-900 shadow-lg px-6 py-6 h-auto text-base font-medium border border-border"
+              disabled={isBusy}
+              className="bg-white/90 hover:bg-white text-gray-900 hover:text-gray-900 shadow-lg px-4 sm:px-6 py-4 sm:py-6 h-auto text-base font-medium border border-border"
             >
               Find Another
             </Button>
@@ -364,13 +417,13 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
               onClick={cancelRoute}
               variant="ghost"
               aria-label="Cancel route"
-              className="bg-white/90 hover:bg-white text-gray-900 shadow-lg px-4 py-2 h-auto text-sm border border-border"
+              className="bg-white/90 hover:bg-white text-gray-900 shadow-lg px-4 py-4 h-auto text-sm border border-border"
             >
               <X className="w-4 h-4" />
             </Button>
             <Button
               onClick={markBinned}
-              className="pulse-hover bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg hover:shadow-xl px-8 py-6 h-auto text-base font-medium transition-all duration-300 flex items-center gap-2"
+              className="pulse-hover bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg hover:shadow-xl px-5 sm:px-8 py-4 sm:py-6 h-auto text-base font-medium transition-all duration-300 flex items-center gap-2"
             >
               <Heart className="w-5 h-5" />
               Binned It!
@@ -379,11 +432,11 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
         ) : (
           <Button
             onClick={findNearestBin}
-            disabled={!map || !location || isSearching || isRouting}
+            disabled={!map || !location || !isSettled || isBusy}
             className="pulse-hover bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg hover:shadow-xl px-8 py-6 h-auto text-base font-medium transition-all duration-300 flex items-center gap-2"
           >
             <Compass className="w-5 h-5" />
-            {isSearching ? 'Locating the nearest bin…' : 'Find Nearest Bin'}
+            {location && !isSettled ? 'Pinpointing you…' : 'Find Nearest Bin'}
           </Button>
         )}
       </div>

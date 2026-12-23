@@ -1,8 +1,9 @@
 /**
  * In-memory abuse limits. Nothing here is written to disk or logged: client
- * addresses only live in these maps for the length of a window and are gone
- * on restart. Both maps are size-capped so a flood of distinct addresses
- * cannot exhaust memory (when full, the oldest entries are dropped first).
+ * addresses only live in these maps for the length of a window (createApp
+ * sweeps out expired ones every minute) and are gone on restart. Both maps
+ * are size-capped so a flood of distinct addresses cannot exhaust memory
+ * (when full, the oldest entries are dropped first).
  */
 
 export class FixedWindowLimiter {
@@ -28,9 +29,18 @@ export class FixedWindowLimiter {
     return entry.count > this.max ? Math.ceil((entry.resetAt - t) / 1000) : 0;
   }
 
+  get size() {
+    return this.hits.size;
+  }
+
+  /** Forgets every address whose window is over. */
+  sweep(t = this.now()) {
+    for (const [k, v] of this.hits) if (v.resetAt <= t) this.hits.delete(k);
+  }
+
   private evictIfFull(t: number) {
     if (this.hits.size < this.maxKeys) return;
-    for (const [k, v] of this.hits) if (v.resetAt <= t) this.hits.delete(k);
+    this.sweep(t);
     while (this.hits.size >= this.maxKeys) {
       const oldest = this.hits.keys().next().value;
       if (oldest === undefined) break;
@@ -49,13 +59,22 @@ export class RecentSet {
     private readonly now: () => number = Date.now,
   ) {}
 
+  get size() {
+    return this.seen.size;
+  }
+
+  /** Forgets every key whose time is up. */
+  sweep(t = this.now()) {
+    for (const [k, expires] of this.seen) if (expires <= t) this.seen.delete(k);
+  }
+
   /** True the first time a key is seen within the TTL, false on repeats. */
   firstSeen(key: string): boolean {
     const t = this.now();
     const expires = this.seen.get(key);
     if (expires !== undefined && expires > t) return false;
     if (this.seen.size >= this.maxKeys) {
-      for (const [k, v] of this.seen) if (v <= t) this.seen.delete(k);
+      this.sweep(t);
       while (this.seen.size >= this.maxKeys) {
         const oldest = this.seen.keys().next().value;
         if (oldest === undefined) break;

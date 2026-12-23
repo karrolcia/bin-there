@@ -1,6 +1,6 @@
 // Product analytics go to PostHog (EU cloud), which index.html already loads.
 // Privacy rule for every event below: never send the visitor's own location.
-// Bin coordinates are public OpenStreetMap data, so they are fine to send.
+// Not a bin's position either: it is usually where the visitor is standing.
 
 type PostHog = { capture: (event: string, properties?: Record<string, unknown>) => void };
 
@@ -16,8 +16,7 @@ export const trackAppOpened = () => capture('app_opened');
 
 export const trackBinSearched = (radius: number) => capture('bin_searched', { radius });
 
-export const trackBinMarked = (binLocation: [number, number], binName: string) =>
-  capture('bin_marked', { bin_lat: binLocation[1], bin_lng: binLocation[0], bin_name: binName });
+export const trackBinMarked = () => capture('bin_marked');
 
 export const trackRouteCalculated = (distance: number, duration: number) =>
   capture('route_calculated', { distance, duration });

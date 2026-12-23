@@ -19,7 +19,7 @@ browser ──HTTPS──▶ Caddy (host, /etc/caddy/Caddyfile)
 - Memory, CPU and process caps.
 - No access to `/opt/hippocampus`, its volume or its `.env`.
 
-**What it stores:** OpenStreetMap bin id, position, name and a use count.
+**What it stores:** OpenStreetMap bin id, position and a use count.
 - No accounts, IPs, user locations or access logs.
 - Rate limiting is in memory only.
 
@@ -29,7 +29,7 @@ browser ──HTTPS──▶ Caddy (host, /etc/caddy/Caddyfile)
 |---|---|---|
 | GET | `/api/health` | `{"status":"ok","db":"ok"}` |
 | GET | `/api/popular-bins?lat=&lng=&radiusKm=5&limit=50` | Most-used bins near a point (backup list when Overpass is down) |
-| POST | `/api/binned` `{"osmId","lat","lng","name"}` | +1 for that bin. Counted once per visitor per bin per 6h. |
+| POST | `/api/binned` `{"osmId","lat","lng"}` | +1 for that bin. Counted once per visitor per bin per 6h. |
 
 **Limits:**
 - 10 writes and 60 reads per minute per client.
@@ -83,7 +83,8 @@ Lovable keeps serving the site until step 5, so there is no downtime.
    ```
 7. **Mapbox:** restrict the token to `https://binthere.online` and `https://www.binthere.online`,
    and remove `localhost`.
-8. **PostHog:** Project settings → turn on "Discard client IP data".
+8. **PostHog:** Project settings → "Discard client IP data" must be on. Do this **before**
+   step 5: the privacy page goes live with DNS.
 9. **Merge the PR** and run `git checkout main && git pull` on the box.
 10. **Lovable:**
     - Remove the custom domain.

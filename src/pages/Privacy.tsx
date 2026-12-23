@@ -25,7 +25,7 @@ const Privacy = () => {
             <img src={logo} alt="bin there" className="h-12" />
             <h1 className="text-4xl font-bold text-foreground">Privacy Policy</h1>
           </div>
-          <p className="text-muted-foreground">Last updated: November 13, 2026</p>
+          <p className="text-muted-foreground">Last updated: December 23, 2026</p>
         </div>
 
         <div className="space-y-8 text-foreground/90">
@@ -39,24 +39,24 @@ const Privacy = () => {
           <section>
             <h2 className="text-2xl font-semibold mb-4 text-foreground">What happens with your location</h2>
             <p className="mb-4">
-              If you allow it, your browser shares your location with the app so it can find bins near you. It is used in your browser and sent only to the map services that need it to answer your request (see "Services we use" below). bin there's own server never receives or stores your location.
+              If you allow it, your browser shares your location with the app so it can find bins near you. It is used in your browser and sent only to the map services that need it to answer your request (see "Services we use" below). bin there's own server never receives your exact location. Only when OpenStreetMap is unavailable, the app asks our server for bins in your area and sends a position rounded to about 1 km. We don't store it.
             </p>
           </section>
 
           <section>
             <h2 className="text-2xl font-semibold mb-4 text-foreground">What our server stores</h2>
             <p className="mb-4">
-              When you tap "Binned It!", we add one to a public counter for that bin. We store the bin's OpenStreetMap ID, its position and name, and how often it has been used. Nothing about you is stored with it: no account, no IP address, no location of yours, no device details.
+              When you tap "Binned It!", we add one to a public counter for that bin. We store the bin's OpenStreetMap ID, its position and how often it has been used. Nothing about you is stored with it: no account, no IP address, no location of yours, no device details.
             </p>
             <p>
-              To stop abuse, the server briefly remembers your IP address in memory (for at most 6 hours) so the same person can't count one bin over and over or flood the service. It is never written to disk and is forgotten when the server restarts. We don't keep access logs of visits to binthere.online.
+              To stop abuse, the server briefly remembers your IP address in memory (for about 6 hours at most) so the same person can't count one bin over and over or flood the service. It is never written to disk and is forgotten when the server restarts. We don't keep access logs of visits to binthere.online.
             </p>
           </section>
 
           <section>
             <h2 className="text-2xl font-semibold mb-4 text-foreground">What stays in your browser</h2>
             <p>
-              Your total bins and streak are saved in your browser's local storage on your device. We can't see them. Clearing your browser data deletes them, and they don't follow you to other devices.
+              Your total bins and streak are saved in your browser's local storage on your device. We can't see them. Clearing your browser data deletes them, and they don't follow you to other devices. PostHog and Mapbox (see below) each also keep a random ID in your browser, which clearing your browser data deletes too.
             </p>
           </section>
 
@@ -77,7 +77,7 @@ const Privacy = () => {
               </div>
               <div>
                 <h3 className="text-xl font-medium mb-2">PostHog (anonymous usage statistics, EU)</h3>
-                <p>We use PostHog's EU cloud to understand how the app is used, for example how often people search or mark a bin as used. We don't send your location to PostHog, and we don't create personal profiles.</p>
+                <p>We use PostHog's EU cloud to understand how the app is used, for example how often people search or mark a bin as used. PostHog recognises your browser by a random ID. We don't send it your location or the position of bins you use, and we don't create personal profiles.</p>
               </div>
               <div>
                 <h3 className="text-xl font-medium mb-2">Stripe (donations)</h3>
