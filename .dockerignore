@@ -8,8 +8,6 @@ server/node_modules
 server/dist
 **/*.db
 **/*.db-*
-.lovable
 scripts
 deploy
 README.md
-bun.lockb
