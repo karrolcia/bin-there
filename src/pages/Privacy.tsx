@@ -39,7 +39,7 @@ const Privacy = () => {
           <section>
             <h2 className="text-2xl font-semibold mb-4 text-foreground">What happens with your location</h2>
             <p className="mb-4">
-              If you allow it, your browser shares your location with the app so it can find bins near you. It is used in your browser and sent only to the map services that need it to answer your request (see "Services we use" below). bin there's own server never receives your exact location. Only when OpenStreetMap is unavailable, the app asks our server for bins in your area and sends a position rounded to about 1 km. We don't store it.
+              If you allow it, your browser shares your location with the app so it can find bins near you. It is used in your browser and sent only to the map services that need it to answer your request (see "Services we use" below). bin there's own server never receives your GPS position. Only when OpenStreetMap is unavailable, the app asks our server for bins in your area and sends a position rounded to about 1 km. We don't store it.
             </p>
           </section>
 

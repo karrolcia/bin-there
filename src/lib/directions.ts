@@ -11,6 +11,9 @@ export interface WalkingRoute {
   duration: number;
 }
 
+/** Mapbox answered, but you can't walk there. Trying again won't help. */
+export class NoRouteError extends Error {}
+
 export async function fetchWalkingRoute(
   from: LngLat,
   to: LngLat,
@@ -27,6 +30,6 @@ export async function fetchWalkingRoute(
   if (status !== 200) throw new Error(`Directions ${status}`);
   const data: { routes?: WalkingRoute[] } = JSON.parse(body);
   const route = data.routes?.[0];
-  if (!route) throw new Error('No walking route found');
+  if (!route) throw new NoRouteError('No walking route found');
   return route;
 }

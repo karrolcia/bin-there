@@ -8,7 +8,7 @@ import { BinSuccessModal } from '@/components/BinSuccessModal';
 import { ReportBinDialog } from '@/components/ReportBinDialog';
 import { Button } from '@/components/ui/button';
 import { reportBinned } from '@/lib/binApi';
-import { fetchWalkingRoute } from '@/lib/directions';
+import { fetchWalkingRoute, NoRouteError } from '@/lib/directions';
 import {
   distanceMeters,
   formatDistance,
@@ -127,7 +127,12 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
     } catch (error) {
       if (signal.aborted) return;
       console.warn('Walking route failed:', error);
-      toast.error("Couldn't find a walking route. Please try again.");
+      if (error instanceof NoRouteError) {
+        skipped.current.add(bin.id);
+        toast.error("You can't walk to that bin. Try another one.");
+      } else {
+        toast.error("Couldn't load the walking route. Please try again.");
+      }
     }
   };
 
@@ -141,25 +146,27 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
   };
 
   /** The nearest bin not passed over yet, or null if there is none within reach. */
-  const nearestTo = async (from: LngLat): Promise<Bin | null | 'failed'> => {
+  const nearestTo = async (from: LngLat, signal: AbortSignal): Promise<Bin | null | 'failed'> => {
     const pick = (candidates: Bin[]) => nearest(from, candidates.filter(({ id }) => !skipped.current.has(id)));
 
     const nearby = await search({ center: from, radius: NEARBY_M });
-    if (!nearby) return 'failed';
+    if (!nearby || signal.aborted) return 'failed';
     const bin = pick(nearby);
     const reach = bin ? distanceMeters(from, bin.coordinates) : MAX_SEARCH_RADIUS_M;
     if (reach <= NEARBY_M) return bin;
 
     // An even closer one could lie just outside the area searched so far.
     const wider = await search({ center: from, radius: Math.min(reach, MAX_SEARCH_RADIUS_M) });
-    return wider ? pick(wider) : 'failed';
+    // If that search fails or only has the fallback list, the bin we knew may still win.
+    const known = [bin, wider && pick(wider)].filter((candidate) => candidate !== null);
+    return nearest(from, known) ?? (wider ? null : 'failed');
   };
 
   const findNearestBin = () => {
     if (!location) return;
     if (route) skipped.current.add(route.bin.id);
     void run(async (signal) => {
-      const bin = await nearestTo(location);
+      const bin = await nearestTo(location, signal);
       if (signal.aborted || bin === 'failed') return; // the search itself reports failures
       if (bin) return routeTo(location, bin, signal);
       toast.info(route ? 'No other bins within walking distance.' : 'No bins here just yet. Keep walking!');
@@ -301,11 +308,12 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
     else userMarker.current = createUserMarker(map, location);
 
     const center = map.getCenter().toArray() as LngLat;
-    if (follow.current && distanceMeters(center, location) > FOLLOW_AFTER_M) {
+    // Not while a search or route is running: this would cancel it.
+    if (!isBusy && follow.current && distanceMeters(center, location) > FOLLOW_AFTER_M) {
       map.easeTo({ center: location, zoom: Math.max(map.getZoom(), STREET_ZOOM) });
       void search({ center: location, radius: NEARBY_M });
     }
-  }, [map, location, search]);
+  }, [map, location, search, isBusy]);
 
   useEffect(() => {
     if (!route || !hasArrived || arrivedAt.current === route.bin.id) return;
@@ -314,7 +322,7 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
   }, [route, hasArrived]);
 
   return (
-    <div className="relative w-full h-screen">
+    <div className="relative w-full h-dvh">
       {/* h-full w-full, not just inset-0: mapbox-gl.css sets position: relative on
           this element and loads after our CSS, so inset-0 alone gives it no height. */}
       <div ref={container} className="absolute inset-0 h-full w-full" />
@@ -344,7 +352,7 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
         </div>
       )}
 
-      {status === 'unavailable' && map && (
+      {map && !location && (status === 'unavailable' || start === DEFAULT_START) && (
         <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20">
           <Button
             onClick={enableLocation}
