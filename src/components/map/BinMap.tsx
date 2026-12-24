@@ -322,7 +322,7 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
   }, [route, hasArrived]);
 
   return (
-    <div className="relative w-full h-dvh">
+    <div className="relative w-full h-screen supports-[height:100dvh]:h-dvh">
       {/* h-full w-full, not just inset-0: mapbox-gl.css sets position: relative on
           this element and loads after our CSS, so inset-0 alone gives it no height. */}
       <div ref={container} className="absolute inset-0 h-full w-full" />
@@ -352,7 +352,7 @@ const BinMap = ({ initialCenter }: BinMapProps) => {
         </div>
       )}
 
-      {map && !location && (status === 'unavailable' || start === DEFAULT_START) && (
+      {map && !location && (
         <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20">
           <Button
             onClick={enableLocation}
