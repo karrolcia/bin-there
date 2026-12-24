@@ -4,30 +4,10 @@ import { useSEO } from '@/hooks/useSEO';
 import { Footer } from '@/components/Footer';
 import { ArrowLeft, MapPin, Trash2, Dog, BarChart3 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import citiesData from '../../data/cities.json';
-import cityStatsData from '../../data/city-stats.json';
+import { cities, cityStats, type City, type CityStats } from '@/lib/cities';
 import logo from '@/assets/logo.svg';
 
-interface City {
-  slug: string;
-  name: string;
-  country: string;
-  countryName: string;
-  lat: number;
-  lng: number;
-}
-
-interface CityStatsEntry {
-  totalBins: number;
-  dogBins: number;
-  densityPerKm2: number;
-  nearbyCities: string[];
-}
-
-const cities = citiesData as City[];
-const cityStats = cityStatsData as Record<string, CityStatsEntry>;
-
-function buildFaqItems(cityName: string, stats: CityStatsEntry | undefined) {
+function buildFaqItems(cityName: string, stats: CityStats | undefined) {
   const totalBins = stats?.totalBins ?? 0;
   return [
     {

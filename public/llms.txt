@@ -17,16 +17,15 @@ bin there is a free web app that helps you find the nearest public trash can usi
 - Dog waste bins: Shown where tagged in OpenStreetMap
 - Walking directions: Calculated via Mapbox Directions API
 - Cost: Free, no ads, no subscription
-- Gamification: Streak tracking for registered users
+- Gamification: Personal streak tracking, stored in the visitor's browser (no account)
 - Privacy: Location used only for finding nearby bins, not stored permanently
 
 ## City directory
 Browse bins by city at https://binthere.online/bins/
 
 ## Technical details
-- Stack: React, Vite, Supabase, Mapbox GL
+- Stack: React, Vite, Mapbox GL
 - Data: OpenStreetMap Overpass API (amenity=waste_basket)
-- Authentication: Optional, via Supabase Auth
 
 ## Links
 - App: https://binthere.online

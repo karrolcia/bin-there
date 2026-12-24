@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+!.env.example
+node_modules
+dist
+server/node_modules
+server/dist
+**/*.db
+**/*.db-*
+scripts/*
+!scripts/*.mjs
+deploy
+README.md

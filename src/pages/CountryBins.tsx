@@ -4,28 +4,8 @@ import { useSEO } from '@/hooks/useSEO';
 import { Footer } from '@/components/Footer';
 import { ArrowLeft, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import citiesData from '../../data/cities.json';
-import cityStatsData from '../../data/city-stats.json';
+import { cities, cityStats } from '@/lib/cities';
 import logo from '@/assets/logo.svg';
-
-interface City {
-  slug: string;
-  name: string;
-  country: string;
-  countryName: string;
-  lat: number;
-  lng: number;
-}
-
-interface CityStatsEntry {
-  totalBins: number;
-  dogBins: number;
-  densityPerKm2: number;
-  nearbyCities: string[];
-}
-
-const cities = citiesData as City[];
-const cityStats = cityStatsData as Record<string, CityStatsEntry>;
 
 const CountryBins = () => {
   const { country } = useParams<{ country: string }>();
